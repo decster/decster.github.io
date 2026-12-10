@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="小游戏">
+<meta name="theme-color" content="#1e2140">
+<title>水果数独</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png">
+<link rel="stylesheet" href="../../common/game.css">
+<script src="../../common/game.js"></script>
+<style>
+  .play { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; width: 100%; }
+  #board {
+    display: grid; background: #1a1d3a; border-radius: 10px; padding: 3px; gap: 1px;
+    box-shadow: 0 0 0 3px #1a1d3a;
+  }
+  .c {
+    width: var(--cs); height: var(--cs); background: #fff8e7; color: #2b2f66;
+    display: flex; align-items: center; justify-content: center;
+    font-size: calc(var(--cs) * .58); font-weight: 700; cursor: pointer;
+  }
+  .c.fixed { background: #e9dfc8; }
+  .c.alt { background: #fff0cc; }
+  .c.alt.fixed { background: #e3d3ad; }
+  .c.same { background: #c5f6fa !important; }
+  .c.sel { background: #ffd43b !important; }
+  .c.bad { color: #e03131; background: #ffc9c9 !important; }
+  .c.user { color: #1971c2; }
+  #pad { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: var(--bw); }
+  #pad button {
+    width: var(--ps); height: var(--ps); border: none; border-radius: 12px; background: #fff8e7; color: #2b2f66;
+    font-size: calc(var(--ps) * .55); font-weight: 700; font-family: inherit; box-shadow: 0 3px 0 rgba(0,0,0,.25);
+  }
+  #pad button:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,.25); }
+  #pad button.done { opacity: .3; }
+  #pad button.erase { background: rgba(255,255,255,.15); color: #fff; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top">
+    <a class="btn" href="../../" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg></a>
+    <div class="title"><div class="name" id="lvname">第 1 关</div><div class="value" id="sizeName">4×4</div></div>
+    <div class="side"><button class="btn" id="levels">选关</button></div>
+  </div>
+  <div class="play" id="stage">
+    <div id="board"></div>
+    <div id="pad"></div>
+  </div>
+  <div class="bar">
+    <button class="btn" id="hint">💡 提示</button>
+    <button class="btn" id="theme">🔢 数字</button>
+    <button class="btn" id="restart"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.3-5.6"/><path d="M20 4v5h-5"/></svg>重来</button>
+  </div>
+</div>
+<script>
+'use strict';
+const S = G.store('sudoku');
+const LEVELS = 40;
+const FRUITS = ['🍎', '🍌', '🍇', '🍓', '🍊', '🍉', '🥝', '🍒', '🍑'];
+
+// level -> size, box shape and how many cells to keep as clues
+function levelInfo(level) {
+  if (level <= 10) return { n: 4, br: 2, bc: 2, clues: Math.round(10 - (level - 1) * 0.5) };       // 10 .. 5.5
+  if (level <= 25) return { n: 6, br: 2, bc: 3, clues: Math.round(24 - (level - 11) * 0.7) };      // 24 .. 14
+  return { n: 9, br: 3, bc: 3, clues: Math.round(44 - (level - 26) * 0.9) };                        // 44 .. 31
+}
+
+// ---- generator ----
+function generate(level) {
+  const { n, br, bc, clues } = levelInfo(level);
+  const rnd = G.rng(level * 15485863 + 101);
+  // a valid base grid
+  let g = [];
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) g.push((bc * (r % br) + ((r / br) | 0) + c) % n);
+  // shuffle symbols, rows within bands, bands, cols within stacks, stacks
+  const sym = G.shuffle([...Array(n).keys()], rnd);
+  const perm = (groups, size) => {
+    const order = G.shuffle([...Array(groups).keys()], rnd);
+    const out = [];
+    for (const gi of order) for (const k of G.shuffle([...Array(size).keys()], rnd)) out.push(gi * size + k);
+    return out;
+  };
+  const rows = perm(n / br, br), cols = perm(n / bc, bc);
+  const sol = [];
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) sol.push(sym[g[rows[r] * n + cols[c]]] + 1);
+  // remove cells while the puzzle stays uniquely solvable
+  const puz = sol.slice();
+  let filled = n * n;
+  for (const i of G.shuffle([...Array(n * n).keys()], rnd)) {
+    if (filled <= clues) break;
+    const keep = puz[i];
+    puz[i] = 0;
+    if (countSolutions(puz, n, br, bc, 2) !== 1) puz[i] = keep; else filled--;
+  }
+  return { n, br, bc, sol, puz };
+}
+
+function countSolutions(p, n, br, bc, limit) {
+  const g = p.slice();
+  const box = (r, c) => ((r / br) | 0) * (n / bc) + ((c / bc) | 0);
+  const R = new Array(n).fill(0), C = new Array(n).fill(0), B = new Array(n).fill(0);
+  for (let i = 0; i < n * n; i++) if (g[i]) {
+    const r = (i / n) | 0, c = i % n, b = 1 << g[i];
+    R[r] |= b; C[c] |= b; B[box(r, c)] |= b;
+  }
+  let count = 0;
+  (function solve() {
+    if (count >= limit) return;
+    let best = -1, bestMask = 0, bestN = 99;
+    for (let i = 0; i < n * n; i++) if (!g[i]) {
+      const r = (i / n) | 0, c = i % n;
+      let m = 0;
+      for (let v = 1; v <= n; v++) { const b = 1 << v; if (!(R[r] & b) && !(C[c] & b) && !(B[box(r, c)] & b)) m |= b; }
+      let k = 0; for (let x = m; x; x &= x - 1) k++;
+      if (k < bestN) { best = i; bestMask = m; bestN = k; if (!k) return; }
+    }
+    if (best < 0) { count++; return; }
+    const r = (best / n) | 0, c = best % n, bx = box(r, c);
+    for (let v = 1; v <= n; v++) {
+      const b = 1 << v;
+      if (!(bestMask & b)) continue;
+      g[best] = v; R[r] |= b; C[c] |= b; B[bx] |= b;
+      solve();
+      g[best] = 0; R[r] &= ~b; C[c] &= ~b; B[bx] &= ~b;
+      if (count >= limit) return;
+    }
+  })();
+  return count;
+}
+
+// ---- game ----
+// state: { level, n, br, bc, sol, puz, cur }
+let st, unlocked = S.get('unlocked', 1), done = S.get('done', []);
+let theme = S.get('theme', 'fruit');
+let sel = -1, cellEls = [], padBtns = [];
+
+function startLevel(level) {
+  const g = generate(level);
+  st = { level, ...g, cur: g.puz.slice() };
+  sel = -1;
+  save(); render();
+}
+function save() {
+  S.set('state', st); S.set('unlocked', unlocked); S.set('done', done);
+  G.setSummary('sudoku', `第 ${st.level} 关`);
+}
+function sym(v) { return v ? (theme === 'fruit' ? FRUITS[v - 1] : String(v)) : ''; }
+
+function conflicts() {
+  const { n, br, bc, cur } = st;
+  const bad = new Set();
+  for (let i = 0; i < n * n; i++) {
+    if (!cur[i]) continue;
+    const r = (i / n) | 0, c = i % n;
+    for (let j = i + 1; j < n * n; j++) {
+      if (cur[j] !== cur[i]) continue;
+      const r2 = (j / n) | 0, c2 = j % n;
+      const sameBox = ((r / br) | 0) === ((r2 / br) | 0) && ((c / bc) | 0) === ((c2 / bc) | 0);
+      if (r === r2 || c === c2 || sameBox) { bad.add(i); bad.add(j); }
+    }
+  }
+  return bad;
+}
+
+function render() {
+  const { n, br, bc } = st;
+  const stage = document.getElementById('stage').getBoundingClientRect();
+  const padRows = n <= 6 ? 1 : 2;
+  const ps = Math.min(64, Math.floor((Math.min(stage.width, 520) - 8 * (n <= 6 ? n : 5)) / (n <= 6 ? n + 1 : 5)));
+  const avail = Math.min(stage.width, stage.height - padRows * (ps + 8) - 14, 520);
+  const cs = Math.floor((avail - 8 - (n - 1)) / n);
+  const root = document.documentElement.style;
+  root.setProperty('--cs', cs + 'px'); root.setProperty('--ps', ps + 'px');
+  root.setProperty('--bw', Math.max(cs * n, ps * 5 + 40) + 'px');
+  const board = document.getElementById('board');
+  board.style.gridTemplateColumns = `repeat(${n}, var(--cs))`;
+  board.innerHTML = '';
+  cellEls = [];
+  for (let i = 0; i < n * n; i++) {
+    const r = (i / n) | 0, c = i % n;
+    const el = document.createElement('div');
+    el.className = 'c';
+    if (st.puz[i]) el.classList.add('fixed');
+    if ((((r / br) | 0) + ((c / bc) | 0)) % 2) el.classList.add('alt');
+    const lines = [];
+    if (r > 0 && r % br === 0) lines.push('inset 0 3px 0 #1a1d3a');
+    if (c > 0 && c % bc === 0) lines.push('inset 3px 0 0 #1a1d3a');
+    if (lines.length) el.style.boxShadow = lines.join(',');
+    el.addEventListener('pointerdown', () => { sel = i; refresh(); });
+    board.appendChild(el);
+    cellEls.push(el);
+  }
+  const pad = document.getElementById('pad');
+  pad.innerHTML = '';
+  padBtns = [];
+  for (let v = 1; v <= n; v++) {
+    const b = document.createElement('button');
+    b.addEventListener('click', () => input(v));
+    pad.appendChild(b);
+    padBtns.push(b);
+  }
+  const e = document.createElement('button');
+  e.className = 'erase'; e.textContent = '⌫';
+  e.addEventListener('click', () => input(0));
+  pad.appendChild(e);
+  refresh();
+}
+
+function refresh() {
+  const { n, cur, puz } = st;
+  const bad = conflicts();
+  const sv = sel >= 0 ? cur[sel] : 0;
+  cellEls.forEach((el, i) => {
+    el.textContent = sym(cur[i]);
+    el.classList.toggle('sel', i === sel);
+    el.classList.toggle('same', !!sv && cur[i] === sv && i !== sel);
+    el.classList.toggle('bad', bad.has(i));
+    el.classList.toggle('user', !puz[i] && !!cur[i]);
+  });
+  padBtns.forEach((b, k) => {
+    b.textContent = sym(k + 1);
+    b.classList.toggle('done', cur.filter(x => x === k + 1).length >= n);
+  });
+  document.getElementById('lvname').textContent = `第 ${st.level} 关`;
+  document.getElementById('sizeName').textContent = `${n}×${n}`;
+  document.getElementById('theme').textContent = theme === 'fruit' ? '🔢 数字' : '🍎 水果';
+}
+
+function input(v) {
+  if (G.isOpen()) return;
+  if (sel < 0 || st.puz[sel]) {
+    // nothing selected: pick the first empty cell for convenience
+    sel = st.cur.findIndex((x, i) => !x && !st.puz[i]);
+    if (sel < 0) return;
+  }
+  st.cur[sel] = v;
+  save(); refresh();
+  checkWin();
+}
+
+function checkWin() {
+  if (st.cur.every((v, i) => v === st.sol[i])) {
+    if (!done.includes(st.level)) done.push(st.level);
+    unlocked = Math.max(unlocked, Math.min(LEVELS, st.level + 1));
+    save();
+    setTimeout(() => {
+      G.celebrate(FRUITS);
+      G.dialog({ title: '全对啦！', big: '🎉', sub: `第 ${st.level} 关完成`,
+        buttons: [{ text: st.level < LEVELS ? '下一关' : '从头再来', primary: true, onClick: () => startLevel(st.level < LEVELS ? st.level + 1 : 1) },
+                  { text: '再玩这关', onClick: () => startLevel(st.level) }] });
+    }, 300);
+  }
+}
+
+document.getElementById('hint').onclick = () => {
+  let i = sel >= 0 && !st.puz[sel] && st.cur[sel] !== st.sol[sel] ? sel : -1;
+  if (i < 0) i = st.cur.findIndex((v, k) => v && v !== st.sol[k]);   // fix a wrong one first
+  if (i < 0) i = st.cur.findIndex(v => !v);
+  if (i < 0) return;
+  st.cur[i] = st.sol[i]; sel = i;
+  save(); refresh(); checkWin();
+};
+document.getElementById('theme').onclick = () => {
+  theme = theme === 'fruit' ? 'number' : 'fruit';
+  S.set('theme', theme); refresh();
+};
+document.getElementById('restart').onclick = () => G.dialog({ title: '清空重来？',
+  buttons: [{ text: '清空', primary: true, onClick: () => { st.cur = st.puz.slice(); sel = -1; save(); refresh(); } }, { text: '取消' }] });
+document.getElementById('levels').onclick = () =>
+  G.levelPicker({ count: LEVELS, unlocked, current: st.level, done, onPick: startLevel });
+window.addEventListener('keydown', e => {
+  if (/^[1-9]$/.test(e.key) && +e.key <= st.n) input(+e.key);
+  else if (e.key === 'Backspace' || e.key === '0') input(0);
+});
+window.addEventListener('resize', render);
+
+const saved = S.get('state', null);
+if (saved && saved.sol) { st = saved; render(); }
+else startLevel(1);
+</script>
+</body>
+</html>

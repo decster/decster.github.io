@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="小游戏">
+<meta name="theme-color" content="#1e2140">
+<title>数字推推</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png">
+<link rel="stylesheet" href="../../common/game.css">
+<script src="../../common/game.js"></script>
+<style>
+  #board { position: relative; width: var(--bs); height: var(--bs); background: rgba(0,0,0,.28); border-radius: 14px; }
+  .tile {
+    position: absolute; left: 0; top: 0; width: var(--ts); height: var(--ts); border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: calc(var(--ts) * .42); color: #fff;
+    transition: transform .12s ease-out; cursor: pointer;
+    box-shadow: inset 0 -5px 0 rgba(0,0,0,.18);
+    text-shadow: 0 2px 0 rgba(0,0,0,.15);
+  }
+  .tile.ok::after {
+    content: ''; position: absolute; right: 7px; top: 7px; width: 8px; height: 8px; border-radius: 50%;
+    background: rgba(255,255,255,.85);
+  }
+  #goal { display: grid; gap: 2px; }
+  #goal div { width: 12px; height: 12px; border-radius: 3px; font-size: 0; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top">
+    <a class="btn" href="../../" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg></a>
+    <div class="title"><div class="name" id="lvname">第 1 关</div><div class="value" id="moves">0 步</div></div>
+    <div class="side"><button class="btn" id="levels">选关</button></div>
+  </div>
+  <div class="stage" id="stage"><div id="board"></div></div>
+  <div class="bar">
+    <span class="muted">按 1、2、3… 的顺序排好</span>
+    <button class="btn" id="restart"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.3-5.6"/><path d="M20 4v5h-5"/></svg>重来</button>
+  </div>
+</div>
+<script>
+'use strict';
+const S = G.store('slide');
+const LEVELS = 30;
+const ROW_COLORS = ['#ff6b6b', '#ff922b', '#fcc419', '#51cf66', '#339af0'];
+
+function levelInfo(level) {
+  const n = level <= 8 ? 3 : level <= 20 ? 4 : 5;
+  const depth = n === 3 ? [6, 10, 14, 20, 30, 50, 100, 300][level - 1]
+              : n === 4 ? 20 + (level - 9) * 35
+              : 80 + (level - 21) * 60;
+  return { n, depth };
+}
+function generate(level) {
+  const { n, depth } = levelInfo(level);
+  const rnd = G.rng(level * 7919 + 13);
+  let b;
+  do {
+    b = [...Array(n * n).keys()].map(i => (i + 1) % (n * n)); // 1..n*n-1, 0 = blank (last)
+    let blank = n * n - 1, prev = -1;
+    for (let k = 0; k < depth; k++) {
+      const nb = neighbors(blank, n).filter(x => x !== prev);
+      const t = nb[Math.floor(rnd() * nb.length)];
+      b[blank] = b[t]; b[t] = 0; prev = blank; blank = t;
+    }
+  } while (solved(b));
+  return b;
+}
+function neighbors(i, n) {
+  const r = (i / n) | 0, c = i % n, out = [];
+  if (r > 0) out.push(i - n);
+  if (r < n - 1) out.push(i + n);
+  if (c > 0) out.push(i - 1);
+  if (c < n - 1) out.push(i + 1);
+  return out;
+}
+function solved(b) { return b.every((v, i) => v === (i + 1) % b.length); }
+
+// state: { level, b: number[], moves }
+let st, unlocked = S.get('unlocked', 1), done = S.get('done', []);
+let n = 3, ts = 60, gap = 8, tileEls = new Map();
+
+function startLevel(level) {
+  st = { level, b: generate(level), moves: 0 };
+  save(); render();
+}
+function save() {
+  S.set('state', st); S.set('unlocked', unlocked); S.set('done', done);
+  G.setSummary('slide', `第 ${st.level} 关`);
+}
+
+// Move the tile at index i (and any tiles between it and the blank) toward the blank.
+function tapIndex(i) {
+  if (G.isOpen()) return;
+  const blank = st.b.indexOf(0);
+  const r = (i / n) | 0, c = i % n, br = (blank / n) | 0, bc = blank % n;
+  let step;
+  if (r === br && c !== bc) step = c < bc ? -1 : 1;
+  else if (c === bc && r !== br) step = r < br ? -n : n;
+  else return;
+  let cur = blank;
+  while (cur !== i) { const nx = cur + step; st.b[cur] = st.b[nx]; st.b[nx] = 0; cur = nx; }
+  st.moves++;
+  afterMove();
+}
+function swipeMove(dir) {
+  if (G.isOpen()) return;
+  const blank = st.b.indexOf(0);
+  const r = (blank / n) | 0, c = blank % n;
+  // the tile on the opposite side of the swipe slides into the blank
+  const src = { up: r < n - 1 ? blank + n : -1, down: r > 0 ? blank - n : -1,
+                left: c < n - 1 ? blank + 1 : -1, right: c > 0 ? blank - 1 : -1 }[dir];
+  if (src >= 0) tapIndex(src);
+}
+function afterMove() {
+  save(); place();
+  if (solved(st.b)) {
+    if (!done.includes(st.level)) done.push(st.level);
+    unlocked = Math.max(unlocked, Math.min(LEVELS, st.level + 1));
+    save();
+    setTimeout(() => {
+      G.celebrate();
+      G.dialog({ title: '排好啦！', big: '🎉', sub: `用了 ${st.moves} 步`,
+        buttons: [{ text: st.level < LEVELS ? '下一关' : '从头再来', primary: true, onClick: () => startLevel(st.level < LEVELS ? st.level + 1 : 1) },
+                  { text: '再玩这关', onClick: () => startLevel(st.level) }] });
+    }, 250);
+  }
+}
+
+function render() {
+  n = Math.round(Math.sqrt(st.b.length));
+  const stage = document.getElementById('stage').getBoundingClientRect();
+  const bs = Math.floor(Math.min(stage.width, stage.height, 500));
+  gap = n === 5 ? 6 : 8;
+  ts = (bs - gap * (n + 1)) / n;
+  const root = document.documentElement.style;
+  root.setProperty('--bs', bs + 'px'); root.setProperty('--ts', ts + 'px');
+  const board = document.getElementById('board');
+  board.innerHTML = '';
+  tileEls.clear();
+  for (let v = 1; v < n * n; v++) {
+    const el = document.createElement('div');
+    el.className = 'tile';
+    el.textContent = v;
+    el.style.background = ROW_COLORS[((v - 1) / n) | 0];
+    el.dataset.v = v;
+    board.appendChild(el);
+    tileEls.set(v, el);
+  }
+  place();
+}
+function place() {
+  st.b.forEach((v, i) => {
+    if (!v) return;
+    const el = tileEls.get(v);
+    el.style.transform = `translate(${gap + (i % n) * (ts + gap)}px, ${gap + ((i / n) | 0) * (ts + gap)}px)`;
+    el.classList.toggle('ok', v === i + 1);
+  });
+  document.getElementById('lvname').textContent = `第 ${st.level} 关 · ${n}×${n}`;
+  document.getElementById('moves').textContent = `${st.moves} 步`;
+}
+
+document.getElementById('restart').onclick = () => startLevel(st.level);
+document.getElementById('levels').onclick = () =>
+  G.levelPicker({ count: LEVELS, unlocked, current: st.level, done, onPick: startLevel });
+G.swipe(document.getElementById('stage'), swipeMove, e => {
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  const t = el && el.closest('.tile');
+  if (t) tapIndex(st.b.indexOf(+t.dataset.v));
+});
+G.arrowKeys(swipeMove);
+window.addEventListener('resize', render);
+
+const saved = S.get('state', null);
+if (saved && saved.b) { st = saved; render(); if (solved(st.b)) startLevel(Math.min(LEVELS, st.level + 1)); }
+else startLevel(1);
+</script>
+</body>
+</html>

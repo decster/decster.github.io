@@ -1,0 +1,88 @@
+/* Shared look for all games. */
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  background: linear-gradient(160deg, #1e2140, #2d3270);
+  color: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+  -webkit-touch-callout: none; overscroll-behavior: none;
+}
+#app {
+  height: 100%;
+  display: flex; flex-direction: column; align-items: center;
+  padding: calc(env(safe-area-inset-top) + 8px) 12px calc(env(safe-area-inset-bottom) + 8px);
+}
+.top {
+  width: 100%; max-width: 560px; flex: none;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  height: 60px;
+}
+.top .title { flex: 1; text-align: center; }
+.top .title .name { font-size: 13px; opacity: .65; letter-spacing: 1px; }
+.top .title .value { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.top .side { min-width: 44px; display: flex; gap: 6px; justify-content: flex-end; }
+
+.btn {
+  border: none; border-radius: 14px; background: rgba(255,255,255,.12); color: #fff;
+  font-size: 16px; height: 44px; min-width: 44px; padding: 0 14px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer;
+  font-family: inherit; text-decoration: none;
+}
+.btn:active { background: rgba(255,255,255,.25); }
+.btn:disabled { opacity: .35; }
+.btn.primary { background: #ff8a3d; font-weight: 600; }
+.btn.primary:active { background: #ff7020; }
+.btn svg { width: 22px; height: 22px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+
+.stage {
+  flex: 1 1 auto; min-height: 0; width: 100%;
+  display: flex; align-items: center; justify-content: center;
+}
+.bar {
+  flex: none; height: 60px; width: 100%; max-width: 560px;
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+}
+.muted { opacity: .65; font-size: 14px; }
+
+/* dialogs */
+.g-overlay {
+  position: fixed; inset: 0; background: rgba(10,12,30,.72); z-index: 50;
+  display: none; align-items: center; justify-content: center;
+}
+.g-overlay.show { display: flex; }
+.g-dialog {
+  background: #2b2f66; border-radius: 22px; padding: 24px 20px; width: min(340px, 90vw);
+  max-height: 86vh; display: flex; flex-direction: column;
+  text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.5);
+  animation: g-dlg .3s ease-out;
+}
+@keyframes g-dlg { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.g-dialog h2 { margin: 0 0 8px; font-size: 24px; }
+.g-dialog .big { font-size: 44px; font-weight: 800; margin: 4px 0; }
+.g-dialog .sub { opacity: .75; margin-bottom: 16px; line-height: 1.5; }
+.g-dialog .row { display: flex; flex-direction: column; gap: 10px; }
+.g-dialog .row .btn { height: 50px; font-size: 18px; }
+
+/* level picker */
+.g-levels {
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px;
+  overflow-y: auto; touch-action: pan-y; padding: 4px; margin-bottom: 14px;
+  -webkit-overflow-scrolling: touch;
+}
+.g-levels button {
+  height: 48px; border: none; border-radius: 12px; font-size: 17px; font-weight: 600;
+  background: rgba(255,255,255,.12); color: #fff; font-family: inherit; position: relative;
+}
+.g-levels button.done { background: #2f9e6b; }
+.g-levels button.cur { box-shadow: 0 0 0 3px #ffd43b; }
+.g-levels button:disabled { opacity: .3; }
+
+/* celebration */
+.g-confetti {
+  position: fixed; top: -40px; font-size: 28px; z-index: 60; pointer-events: none;
+  animation: g-fall linear forwards;
+}
+@keyframes g-fall {
+  to { transform: translateY(110vh) rotate(540deg); }
+}

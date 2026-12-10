@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="小游戏">
+<meta name="theme-color" content="#1e2140">
+<title>浇花水管</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png">
+<link rel="stylesheet" href="../../common/game.css">
+<script src="../../common/game.js"></script>
+<style>
+  #board {
+    display: grid; background: #6b4f2a; border-radius: 12px; padding: 6px; gap: 2px;
+    box-shadow: inset 0 0 0 3px rgba(0,0,0,.2);
+  }
+  .cell {
+    position: relative; width: var(--cs); height: var(--cs); background: #8d6a3a; border-radius: 6px; cursor: pointer;
+  }
+  .cell .pipe { position: absolute; inset: 0; width: 100%; height: 100%; transition: transform .15s ease-out; fill: #adb5bd; }
+  .cell.wet .pipe { fill: #4dabf7; }
+  .cell .deco {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: calc(var(--cs) * .5); pointer-events: none;
+  }
+  .cell.leaf.wet .deco { animation: bloom .4s ease-out; }
+  @keyframes bloom { 50% { transform: scale(1.35); } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top">
+    <a class="btn" href="../../" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg></a>
+    <div class="title"><div class="name" id="lvname">第 1 关</div><div class="value" id="flowers">🌸 0/0</div></div>
+    <div class="side"><button class="btn" id="levels">选关</button></div>
+  </div>
+  <div class="stage" id="stage"><div id="board"></div></div>
+  <div class="bar">
+    <span class="muted">点水管转一转，让水流到每朵花</span>
+    <button class="btn" id="restart"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.3-5.6"/><path d="M20 4v5h-5"/></svg>重来</button>
+  </div>
+</div>
+<script>
+'use strict';
+const S = G.store('pipes');
+const LEVELS = 40;
+// openings: 1 up, 2 right, 4 down, 8 left
+const UP = 1, RIGHT = 2, DOWN = 4, LEFT = 8;
+const OPP = { 1: 4, 2: 8, 4: 1, 8: 2 };
+const rot1 = m => ((m << 1) | (m >> 3)) & 15;
+const rotN = (m, k) => { for (let i = 0; i < k; i++) m = rot1(m); return m; };
+const bits = m => [UP, RIGHT, DOWN, LEFT].filter(b => m & b);
+
+function sizeFor(level) {
+  return level <= 2 ? 3 : level <= 6 ? 4 : level <= 12 ? 5 : level <= 20 ? 6 : level <= 30 ? 7 : 8;
+}
+
+// Random spanning tree (randomized Prim) -> each cell's openings.
+function generate(level) {
+  const n = sizeFor(level);
+  const rnd = G.rng(level * 104729 + 7);
+  const base = new Array(n * n).fill(0);
+  const src = ((n / 2) | 0) * n + ((n / 2) | 0);
+  const inTree = new Array(n * n).fill(false);
+  inTree[src] = true;
+  const frontier = [];
+  const addEdges = i => {
+    const r = (i / n) | 0, c = i % n;
+    if (r > 0) frontier.push([i, i - n, UP]);
+    if (c < n - 1) frontier.push([i, i + 1, RIGHT]);
+    if (r < n - 1) frontier.push([i, i + n, DOWN]);
+    if (c > 0) frontier.push([i, i - 1, LEFT]);
+  };
+  addEdges(src);
+  while (frontier.length) {
+    const k = Math.floor(rnd() * frontier.length);
+    const [a, b, dir] = frontier.splice(k, 1)[0];
+    if (inTree[b]) continue;
+    // avoid 4-way crosses: they never need turning and are boring
+    if (bits(base[a]).length >= 3) continue;
+    inTree[b] = true;
+    base[a] |= dir; base[b] |= OPP[dir];
+    addEdges(b);
+  }
+  // Very rarely the cross-avoidance strands a cell; connect it anyway.
+  for (let i = 0; i < n * n; i++) if (!inTree[i]) {
+    const r = (i / n) | 0, c = i % n;
+    const opts = [[r > 0, i - n, UP], [c < n - 1, i + 1, RIGHT], [r < n - 1, i + n, DOWN], [c > 0, i - 1, LEFT]];
+    for (const [ok, j, dir] of opts) if (ok && inTree[j]) { base[i] |= dir; base[j] |= OPP[dir]; inTree[i] = true; break; }
+  }
+  let rot;
+  do { rot = base.map(() => Math.floor(rnd() * 4)); } while (isSolved(n, base, rot, src));
+  return { n, base, rot, src };
+}
+
+function cur(base, rot, i) { return rotN(base[i], rot[i]); }
+function wetSet(n, base, rot, src) {
+  const wet = new Set([src]), q = [src];
+  while (q.length) {
+    const i = q.pop();
+    const m = cur(base, rot, i), r = (i / n) | 0, c = i % n;
+    for (const [b, ok, j] of [[UP, r > 0, i - n], [RIGHT, c < n - 1, i + 1], [DOWN, r < n - 1, i + n], [LEFT, c > 0, i - 1]]) {
+      if ((m & b) && ok && !wet.has(j) && (cur(base, rot, j) & OPP[b])) { wet.add(j); q.push(j); }
+    }
+  }
+  return wet;
+}
+function isSolved(n, base, rot, src) {
+  if (wetSet(n, base, rot, src).size !== n * n) return false;
+  for (let i = 0; i < n * n; i++) {
+    const m = cur(base, rot, i), r = (i / n) | 0, c = i % n;
+    for (const [b, ok, j] of [[UP, r > 0, i - n], [RIGHT, c < n - 1, i + 1], [DOWN, r < n - 1, i + n], [LEFT, c > 0, i - 1]]) {
+      if ((m & b) && (!ok || !(cur(base, rot, j) & OPP[b]))) return false;
+    }
+  }
+  return true;
+}
+
+// state: { level, n, base, rot, src, taps }
+let st, unlocked = S.get('unlocked', 1), done = S.get('done', []);
+let cellEls = [], angles = [], won = false;
+
+function startLevel(level) {
+  st = { level, ...generate(level), taps: 0 };
+  won = false;
+  save(); render();
+}
+function save() {
+  S.set('state', st); S.set('unlocked', unlocked); S.set('done', done);
+  G.setSummary('pipes', `第 ${st.level} 关`);
+}
+
+function pipeSvg(m) {
+  let s = '<svg class="pipe" viewBox="0 0 100 100">';
+  if (m & UP) s += '<rect x="37" y="0" width="26" height="63" rx="4"/>';
+  if (m & DOWN) s += '<rect x="37" y="37" width="26" height="63" rx="4"/>';
+  if (m & LEFT) s += '<rect x="0" y="37" width="63" height="26" rx="4"/>';
+  if (m & RIGHT) s += '<rect x="37" y="37" width="63" height="26" rx="4"/>';
+  s += '<circle cx="50" cy="50" r="16"/>';
+  return s + '</svg>';
+}
+
+function render() {
+  const n = st.n;
+  const stage = document.getElementById('stage').getBoundingClientRect();
+  const cs = Math.floor((Math.min(stage.width, stage.height, 540) - 12 - 2 * (n - 1)) / n);
+  document.documentElement.style.setProperty('--cs', cs + 'px');
+  const board = document.getElementById('board');
+  board.style.gridTemplateColumns = `repeat(${n}, var(--cs))`;
+  board.innerHTML = '';
+  angles = st.rot.map(r => r * 90);
+  cellEls = st.base.map((m, i) => {
+    const el = document.createElement('div');
+    const leaf = bits(m).length === 1 && i !== st.src;
+    el.className = 'cell' + (leaf ? ' leaf' : '');
+    el.innerHTML = pipeSvg(m) + `<div class="deco"></div>`;
+    el.firstChild.style.transform = `rotate(${angles[i]}deg)`;
+    el.addEventListener('pointerdown', () => tap(i));
+    board.appendChild(el);
+    return el;
+  });
+  refresh(false);
+}
+
+function tap(i) {
+  if (won || G.isOpen()) return;
+  st.rot[i] = (st.rot[i] + 1) % 4;
+  angles[i] += 90;
+  cellEls[i].firstChild.style.transform = `rotate(${angles[i]}deg)`;
+  st.taps++;
+  save();
+  refresh(true);
+}
+
+function refresh(check) {
+  const wet = wetSet(st.n, st.base, st.rot, st.src);
+  let leaves = 0, wetLeaves = 0;
+  cellEls.forEach((el, i) => {
+    const isWet = wet.has(i);
+    el.classList.toggle('wet', isWet);
+    const deco = el.lastChild;
+    if (i === st.src) deco.textContent = '💧';
+    else if (el.classList.contains('leaf')) { leaves++; if (isWet) wetLeaves++; deco.textContent = isWet ? '🌸' : '🌱'; }
+    else deco.textContent = '';
+  });
+  document.getElementById('lvname').textContent = `第 ${st.level} 关`;
+  document.getElementById('flowers').textContent = `🌸 ${wetLeaves}/${leaves}`;
+  if (check && isSolved(st.n, st.base, st.rot, st.src)) {
+    won = true;
+    if (!done.includes(st.level)) done.push(st.level);
+    unlocked = Math.max(unlocked, Math.min(LEVELS, st.level + 1));
+    save();
+    setTimeout(() => {
+      G.celebrate(['🌸', '🌼', '🌷', '💧', '🌻', '✨']);
+      G.dialog({ title: '花都开啦！', big: '🌸🌼🌷', sub: `转了 ${st.taps} 次`,
+        buttons: [{ text: st.level < LEVELS ? '下一关' : '从头再来', primary: true, onClick: () => startLevel(st.level < LEVELS ? st.level + 1 : 1) },
+                  { text: '再玩这关', onClick: () => startLevel(st.level) }] });
+    }, 350);
+  }
+}
+
+document.getElementById('restart').onclick = () => startLevel(st.level);
+document.getElementById('levels').onclick = () =>
+  G.levelPicker({ count: LEVELS, unlocked, current: st.level, done, onPick: startLevel });
+window.addEventListener('resize', render);
+
+const saved = S.get('state', null);
+if (saved && saved.base) {
+  st = saved; render();
+  if (isSolved(st.n, st.base, st.rot, st.src)) startLevel(Math.min(LEVELS, st.level + 1));
+} else startLevel(1);
+</script>
+</body>
+</html>

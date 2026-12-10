@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="小游戏">
+<meta name="theme-color" content="#1e2140">
+<title>合合乐 2048</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png">
+<link rel="stylesheet" href="../../common/game.css">
+<script src="../../common/game.js"></script>
+<style>
+  #board {
+    position: relative; width: var(--bs); height: var(--bs);
+    background: rgba(0,0,0,.28); border-radius: 14px;
+  }
+  .slot, .tile {
+    position: absolute; left: 0; top: 0; width: var(--ts); height: var(--ts); border-radius: 10px;
+  }
+  .slot { background: rgba(255,255,255,.07); }
+  .tile {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-weight: 800; transition: transform .11s ease-in-out; line-height: 1;
+  }
+  .tile .inner {
+    width: 100%; height: 100%; border-radius: 10px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    box-shadow: inset 0 -4px 0 rgba(0,0,0,.15);
+  }
+  .tile .emo { font-size: calc(var(--ts) * .5); }
+  .tile .num { font-size: calc(var(--ts) * .2); opacity: .85; margin-top: 2px; }
+  .tile.new .inner { animation: appear .18s ease-out .1s backwards; }
+  .tile.merged .inner { animation: pop .2s ease-out .1s backwards; }
+  @keyframes appear { from { transform: scale(0); } to { transform: scale(1); } }
+  @keyframes pop { 0% { transform: scale(0); } 60% { transform: scale(1.2); } 100% { transform: scale(1); } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top">
+    <a class="btn" href="../../" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg></a>
+    <div class="title"><div class="name">得分</div><div class="value" id="score">0</div></div>
+    <div class="side muted">🏆 <span id="best">0</span></div>
+  </div>
+  <div class="stage" id="stage"><div id="board"></div></div>
+  <div class="bar">
+    <button class="btn" id="undo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg>撤销</button>
+    <button class="btn" id="theme">🐶 动物</button>
+    <button class="btn" id="new"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.3-5.6"/><path d="M20 4v5h-5"/></svg>新游戏</button>
+  </div>
+</div>
+<script>
+'use strict';
+const N = 4;
+const S = G.store('2048');
+const ANIMALS = ['', '🐜', '🐞', '🐤', '🐭', '🐹', '🐰', '🐱', '🐶', '🦊', '🐼', '🦁', '🐯', '🐘', '🦒', '🐳', '🦖', '🐉'];
+const COLORS = ['', '#ffe8a3', '#ffd166', '#ffb36b', '#ff8f6b', '#ff6b81', '#f06595', '#cc5de8', '#845ef7',
+                '#5c7cfa', '#339af0', '#22b8cf', '#20c997', '#51cf66', '#94d82d', '#fcc419', '#fd7e14', '#e03131'];
+const DIRS = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] };
+
+// tile: { id, e (value = 2^e), r, c }
+let tiles = [], score = 0, best = S.get('best', 0), won = false, keepGoing = false;
+let history = [];
+let theme = S.get('theme', 'animal');
+let nextId = 1, ts = 60, gap = 10;
+const boardEl = document.getElementById('board');
+const els = new Map(); // id -> element
+
+function snapshot() { return JSON.stringify({ tiles: tiles.map(t => [t.e, t.r, t.c]), score, won, keepGoing }); }
+function restore(s) {
+  const d = JSON.parse(s);
+  tiles = d.tiles.map(([e, r, c]) => ({ id: nextId++, e, r, c }));
+  score = d.score; won = d.won; keepGoing = d.keepGoing;
+}
+function save() {
+  S.set('state', snapshot());
+  S.set('history', history);
+  S.set('best', best);
+  G.setSummary('2048', best ? `最高 ${best}` : '');
+}
+
+function empties() {
+  const used = new Set(tiles.map(t => t.r * N + t.c));
+  const out = [];
+  for (let i = 0; i < N * N; i++) if (!used.has(i)) out.push(i);
+  return out;
+}
+function spawn() {
+  const e = empties();
+  if (!e.length) return null;
+  const i = e[Math.floor(Math.random() * e.length)];
+  const t = { id: nextId++, e: Math.random() < 0.9 ? 1 : 2, r: (i / N) | 0, c: i % N, fresh: 'new' };
+  tiles.push(t);
+  return t;
+}
+function newGame() {
+  tiles = []; score = 0; won = false; keepGoing = false; history = [];
+  spawn(); spawn();
+  save(); renderAll(true);
+}
+
+function canMove() {
+  if (tiles.length < N * N) return true;
+  const g = grid();
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    const e = g[r][c].e;
+    if ((c + 1 < N && g[r][c + 1].e === e) || (r + 1 < N && g[r + 1][c].e === e)) return true;
+  }
+  return false;
+}
+function grid() {
+  const g = Array.from({ length: N }, () => new Array(N).fill(null));
+  for (const t of tiles) g[t.r][t.c] = t;
+  return g;
+}
+
+function move(dir) {
+  if (G.isOpen()) return;
+  const [dr, dc] = DIRS[dir];
+  const before = snapshot();
+  const g = grid();
+  const order = [...Array(N).keys()];
+  const rows = dr === 1 ? order.slice().reverse() : order;
+  const cols = dc === 1 ? order.slice().reverse() : order;
+  let moved = false;
+  const removed = [], created = [];
+  for (const r of rows) for (const c of cols) {
+    const t = g[r][c];
+    if (!t) continue;
+    let nr = r, nc = c;
+    while (true) {
+      const tr = nr + dr, tc = nc + dc;
+      if (tr < 0 || tr >= N || tc < 0 || tc >= N) break;
+      const o = g[tr][tc];
+      if (!o) { nr = tr; nc = tc; continue; }
+      if (o.e === t.e && !o.mergedNow && !o.dying) {
+        // merge t into o
+        g[r][c] = null;
+        t.r = tr; t.c = tc; t.dying = true; o.dying = true;
+        const m = { id: nextId++, e: t.e + 1, r: tr, c: tc, fresh: 'merged', mergedNow: true };
+        g[tr][tc] = m;
+        removed.push(t, o); created.push(m);
+        score += 2 ** m.e;
+        moved = true;
+        nr = null;
+      }
+      break;
+    }
+    if (nr !== null && (nr !== r || nc !== c)) {
+      g[r][c] = null; g[nr][nc] = t; t.r = nr; t.c = nc; moved = true;
+    }
+  }
+  if (!moved) return;
+  history.push(before);
+  if (history.length > 30) history.shift();
+  // animate: move all (including dying) tiles, then drop the dying ones
+  for (const t of tiles) placeEl(t);
+  tiles = tiles.filter(t => !t.dying).concat(created);
+  for (const t of created) delete t.mergedNow;
+  setTimeout(() => removed.forEach(t => { const el = els.get(t.id); if (el) el.remove(); els.delete(t.id); }), 120);
+  spawn();
+  if (score > best) best = score;
+  for (const t of tiles) if (!els.has(t.id)) addEl(t);
+  for (const t of tiles) delete t.fresh;
+  save();
+  renderStatus();
+  const maxE = Math.max(...tiles.map(t => t.e));
+  if (maxE >= 11 && !won) {
+    won = true; save();
+    setTimeout(() => { G.celebrate(); G.dialog({ title: '太厉害了！', big: theme === 'animal' ? ANIMALS[11] : '2048', sub: '你合成出了 2048！',
+      buttons: [{ text: '继续玩', primary: true, onClick: () => { keepGoing = true; save(); } }, { text: '新游戏', onClick: newGame }] }); }, 300);
+  } else if (!canMove()) {
+    setTimeout(gameOver, 400);
+  }
+}
+
+function gameOver() {
+  G.dialog({ title: '没地方啦 😮', big: score, sub: score >= best ? '🎉 新纪录！' : `最高分 ${best}`,
+    buttons: [{ text: '再玩一次', primary: true, onClick: newGame }, { text: '撤销一步', onClick: undo }] });
+}
+
+function undo() {
+  if (!history.length) return;
+  restore(history.pop());
+  save(); renderAll(true);
+}
+
+// ---- rendering ----
+function layout() {
+  const st = document.getElementById('stage').getBoundingClientRect();
+  const bs = Math.floor(Math.min(st.width, st.height, 500));
+  gap = Math.max(6, Math.round(bs * 0.025));
+  ts = (bs - gap * (N + 1)) / N;
+  document.documentElement.style.setProperty('--bs', bs + 'px');
+  document.documentElement.style.setProperty('--ts', ts + 'px');
+}
+function pos(r, c) { return `translate(${gap + c * (ts + gap)}px, ${gap + r * (ts + gap)}px)`; }
+function placeEl(t) { const el = els.get(t.id); if (el) el.style.transform = pos(t.r, t.c); }
+function fillEl(el, e) {
+  const inner = el.firstChild;
+  inner.style.background = COLORS[Math.min(e, COLORS.length - 1)];
+  inner.style.color = e <= 3 ? '#5a3e1b' : '#fff';
+  const v = 2 ** e;
+  if (theme === 'animal') {
+    inner.innerHTML = `<span class="emo">${ANIMALS[Math.min(e, ANIMALS.length - 1)]}</span><span class="num">${v}</span>`;
+  } else {
+    const digits = String(v).length;
+    inner.innerHTML = `<span style="font-size:${ts * (digits <= 2 ? .45 : digits === 3 ? .38 : digits === 4 ? .3 : .24)}px">${v}</span>`;
+  }
+}
+function addEl(t) {
+  const el = document.createElement('div');
+  el.className = 'tile' + (t.fresh ? ' ' + t.fresh : '');
+  el.appendChild(document.createElement('div')).className = 'inner';
+  el.style.transform = pos(t.r, t.c);
+  el.style.zIndex = t.fresh === 'merged' ? 2 : 1;
+  fillEl(el, t.e);
+  boardEl.appendChild(el);
+  els.set(t.id, el);
+}
+function renderAll() {
+  layout();
+  boardEl.innerHTML = '';
+  els.clear();
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    const s = document.createElement('div'); s.className = 'slot'; s.style.transform = pos(r, c); boardEl.appendChild(s);
+  }
+  for (const t of tiles) addEl(t);
+  for (const t of tiles) delete t.fresh;
+  renderStatus();
+}
+function renderStatus() {
+  document.getElementById('score').textContent = score;
+  document.getElementById('best').textContent = best;
+  document.getElementById('undo').disabled = !history.length;
+  document.getElementById('theme').textContent = theme === 'animal' ? '🔢 数字' : '🐶 动物';
+}
+
+document.getElementById('undo').onclick = undo;
+document.getElementById('new').onclick = () => G.dialog({ title: '重新开始？', sub: '当前这局会清空',
+  buttons: [{ text: '重新开始', primary: true, onClick: newGame }, { text: '取消' }] });
+document.getElementById('theme').onclick = () => {
+  theme = theme === 'animal' ? 'number' : 'animal';
+  S.set('theme', theme);
+  renderAll();
+};
+G.swipe(document.getElementById('app'), move);
+G.arrowKeys(move);
+window.addEventListener('resize', () => renderAll());
+
+const saved = S.get('state', null);
+if (saved) { restore(saved); history = S.get('history', []); renderAll(); if (!canMove()) gameOver(); }
+else newGame();
+</script>
+</body>
+</html>

@@ -6,12 +6,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="方块拼拼">
+<meta name="apple-mobile-web-app-title" content="小游戏">
 <meta name="theme-color" content="#1e2140">
 <title>方块拼拼</title>
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png">
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
@@ -316,6 +315,8 @@ function updateBest() {
     best[st.n] = st.score;
     try { localStorage.setItem(BEST_KEY, JSON.stringify(best)); } catch (e) {}
   }
+  // progress line on the home page
+  try { localStorage.setItem('g.blockpuzzle.summary', JSON.stringify(`得分 ${st.score}`)); } catch (e) {}
 }
 
 // ---------------------------------------------------------------------------
@@ -568,13 +569,8 @@ document.querySelectorAll('[data-size]').forEach(b =>
 document.addEventListener('contextmenu', e => e.preventDefault());
 window.addEventListener('resize', () => { cellEls = []; renderAll(); });
 
-// Launched from the home screen: it is its own app, so don't link out of it.
-const isApp = navigator.standalone ||
-  matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
-if (isApp) $('home').style.visibility = 'hidden';
-
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  window.addEventListener('load', () => navigator.serviceWorker.register('../../sw.js').catch(() => {}));
 }
 
 load();

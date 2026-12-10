@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="小游戏">
+<meta name="theme-color" content="#1e2140">
+<title>翻翻乐</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png">
+<link rel="stylesheet" href="../../common/game.css">
+<script src="../../common/game.js"></script>
+<style>
+  #board { display: grid; gap: var(--gap); }
+  .card { width: var(--cw); height: var(--ch); perspective: 600px; cursor: pointer; }
+  .card .in {
+    position: relative; width: 100%; height: 100%;
+    transition: transform .3s; transform-style: preserve-3d;
+  }
+  .card.up .in, .card.got .in { transform: rotateY(180deg); }
+  .card .face {
+    position: absolute; inset: 0; border-radius: 12px; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .card .back {
+    background: linear-gradient(135deg, #5c7cfa, #845ef7);
+    box-shadow: inset 0 0 0 3px rgba(255,255,255,.25), 0 3px 0 rgba(0,0,0,.25);
+    font-size: calc(var(--ch) * .3); color: rgba(255,255,255,.5);
+  }
+  .card .front {
+    background: #fff8e7; transform: rotateY(180deg); font-size: calc(min(var(--cw), var(--ch)) * .62);
+    box-shadow: 0 3px 0 rgba(0,0,0,.25);
+  }
+  .card.got .front { animation: got .45s ease-out; background: #d3f9d8; }
+  .card.got { opacity: .55; }
+  .card.bad .front { background: #ffe3e3; }
+  @keyframes got { 50% { transform: rotateY(180deg) scale(1.15); } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top">
+    <a class="btn" href="../../" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg></a>
+    <div class="title"><div class="name" id="lvname">第 1 关</div><div class="value" id="flips">0 步</div></div>
+    <div class="side"><button class="btn" id="levels">选关</button></div>
+  </div>
+  <div class="stage" id="stage"><div id="board"></div></div>
+  <div class="bar">
+    <span class="muted" id="left"></span>
+    <button class="btn" id="restart"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.3-5.6"/><path d="M20 4v5h-5"/></svg>重来</button>
+  </div>
+</div>
+<script>
+'use strict';
+const S = G.store('memory');
+const EMOJI = ['🐶','🐱','🐭','🐰','🦊','🐻','🐼','🐨','🐯','🦁','🐮','🐷','🐸','🐵','🐔','🐧','🐤','🦆',
+               '🦉','🐴','🦄','🐝','🦋','🐌','🐞','🐢','🐙','🦀','🐠','🐬','🐳','🦓','🦒','🐘','🦔','🍎',
+               '🍌','🍇','🍓','🍉','🍒','🍑','🥕','🌽','🍄','🌻','🌈','⭐','🚗','🚀','⚽','🎈'];
+// pairs -> [cols, rows]
+const SIZES = { 2: [2, 2], 3: [3, 2], 4: [4, 2], 6: [4, 3], 8: [4, 4], 10: [4, 5], 12: [4, 6], 15: [5, 6], 18: [6, 6] };
+const PAIRS = [2, 3, 4, 6, 6, 8, 8, 10, 10, 12, 12, 15, 15, 18];
+const LEVELS = 30;
+function pairsFor(level) { return PAIRS[Math.min(level, PAIRS.length) - 1]; }
+
+// state: { level, cards: [emojiIdx], got: [bool], flips }
+let st, unlocked = S.get('unlocked', 1), done = S.get('done', []);
+let open = []; // indexes currently face up (not matched)
+let busy = false;
+
+function newLevel(level) {
+  const pairs = pairsFor(level);
+  const pick = G.shuffle([...EMOJI.keys()]).slice(0, pairs);
+  st = { level, cards: G.shuffle([...pick, ...pick]), got: new Array(pairs * 2).fill(false), flips: 0 };
+  open = [];
+  save(); render();
+}
+function save() {
+  S.set('state', st);
+  S.set('unlocked', unlocked);
+  S.set('done', done);
+  G.setSummary('memory', `第 ${st.level} 关`);
+}
+
+function tap(i) {
+  if (busy || st.got[i] || open.includes(i)) return;
+  open.push(i);
+  cardEls[i].classList.add('up');
+  if (open.length < 2) return;
+  st.flips++;
+  const [a, b] = open;
+  if (st.cards[a] === st.cards[b]) {
+    st.got[a] = st.got[b] = true;
+    open = [];
+    setTimeout(() => { cardEls[a].classList.add('got'); cardEls[b].classList.add('got'); }, 250);
+    G.vibrate(20);
+    if (st.got.every(x => x)) setTimeout(win, 600);
+  } else {
+    busy = true;
+    cardEls[a].classList.add('bad'); cardEls[b].classList.add('bad');
+    setTimeout(() => {
+      for (const k of [a, b]) cardEls[k].classList.remove('up', 'bad');
+      open = []; busy = false;
+    }, 850);
+  }
+  save(); renderStatus();
+}
+
+function win() {
+  const pairs = st.cards.length / 2;
+  const stars = st.flips <= pairs * 1.5 ? 3 : st.flips <= pairs * 2.2 ? 2 : 1;
+  if (!done.includes(st.level)) done.push(st.level);
+  if (st.level + 1 > unlocked) unlocked = Math.min(LEVELS, st.level + 1);
+  save();
+  G.celebrate();
+  const next = st.level < LEVELS ? st.level + 1 : 1;
+  G.dialog({ title: '全部找到啦！', big: '⭐'.repeat(stars), sub: `用了 ${st.flips} 步`,
+    buttons: [{ text: '下一关', primary: true, onClick: () => newLevel(next) }, { text: '再玩这关', onClick: () => newLevel(st.level) }] });
+}
+
+let cardEls = [];
+function render() {
+  const [cols, rows] = SIZES[st.cards.length / 2];
+  const stage = document.getElementById('stage').getBoundingClientRect();
+  const gap = 10;
+  const cw = Math.min((stage.width - gap * (cols - 1)) / cols, ((stage.height - gap * (rows - 1)) / rows) * 0.8, 130);
+  const ch = cw * 1.25;
+  const root = document.documentElement.style;
+  root.setProperty('--cw', cw + 'px'); root.setProperty('--ch', ch + 'px'); root.setProperty('--gap', gap + 'px');
+  const board = document.getElementById('board');
+  board.style.gridTemplateColumns = `repeat(${cols}, var(--cw))`;
+  board.innerHTML = '';
+  cardEls = st.cards.map((e, i) => {
+    const c = document.createElement('div');
+    c.className = 'card' + (st.got[i] ? ' got' : '');
+    c.innerHTML = `<div class="in"><div class="face back">?</div><div class="face front">${EMOJI[e]}</div></div>`;
+    c.addEventListener('pointerdown', () => tap(i));
+    board.appendChild(c);
+    return c;
+  });
+  open = [];
+  renderStatus();
+}
+function renderStatus() {
+  document.getElementById('lvname').textContent = `第 ${st.level} 关`;
+  document.getElementById('flips').textContent = `${st.flips} 步`;
+  const left = st.got.filter(x => !x).length / 2;
+  document.getElementById('left').textContent = `还剩 ${left} 对`;
+}
+
+document.getElementById('restart').onclick = () => newLevel(st.level);
+document.getElementById('levels').onclick = () =>
+  G.levelPicker({ count: LEVELS, unlocked, current: st.level, done, onPick: newLevel });
+window.addEventListener('resize', render);
+
+const saved = S.get('state', null);
+if (saved && saved.cards) { st = saved; render(); if (st.got.every(x => x)) newLevel(Math.min(LEVELS, st.level + 1)); }
+else newLevel(1);
+</script>
+</body>
+</html>

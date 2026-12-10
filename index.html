@@ -5,30 +5,35 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="小游戏">
 <meta name="theme-color" content="#1e2140">
 <title>小游戏</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
 <style>
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
     margin: 0;
     min-height: 100vh;
     font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
-    background: linear-gradient(160deg, #1e2140, #2d3270);
+    background: linear-gradient(160deg, #1e2140, #2d3270) fixed;
     color: #fff;
-    padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
+    padding: calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 24px);
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
   }
-  h1 { text-align: center; font-size: 28px; margin: 32px 0 24px; letter-spacing: 2px; }
+  h1 { text-align: center; font-size: 28px; margin: 20px 0 20px; letter-spacing: 2px; }
   .list {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 16px;
+    gap: 14px;
     max-width: 720px;
     margin: 0 auto;
   }
   .card {
-    display: flex; flex-direction: column; align-items: center; gap: 12px;
-    padding: 20px 12px;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    padding: 18px 10px 14px;
     border-radius: 20px;
     background: rgba(255,255,255,0.08);
     color: #fff; text-decoration: none;
@@ -37,43 +42,55 @@
   }
   .card:active { transform: scale(0.96); }
   .icon {
-    width: 84px; height: 84px; border-radius: 20px;
-    display: grid; place-items: center;
-    background: #3b4190;
+    width: 76px; height: 76px; border-radius: 20px;
+    display: grid; place-items: center; font-size: 44px;
   }
   .name { font-size: 18px; font-weight: 600; }
-  .desc { font-size: 13px; opacity: .7; text-align: center; }
+  .desc { font-size: 12px; opacity: .65; text-align: center; line-height: 1.4; }
+  .prog { font-size: 12px; color: #ffd43b; min-height: 16px; }
 </style>
 </head>
 <body>
 <h1>🎮 小游戏</h1>
 <div class="list" id="list"></div>
 <script>
-  // 新游戏加在这里即可
+  // To add a game: put it in games/<id>/ and add an entry here (and its path to sw.js FILES).
   const GAMES = [
-    {
-      name: '方块拼拼',
-      desc: '把方块放进格子，填满一行或一列就消除',
-      url: 'games/blockpuzzle/',
-      icon: `<svg width="56" height="56" viewBox="0 0 3 3">
+    { id: 'blockpuzzle', name: '方块拼拼', desc: '填满一行或一列就消除', bg: '#3b4190',
+      icon: `<svg width="50" height="50" viewBox="0 0 3 3">
         <rect x="0" y="0" width=".92" height=".92" rx=".15" fill="#ff6b6b"/>
         <rect x="1" y="0" width=".92" height=".92" rx=".15" fill="#ff6b6b"/>
         <rect x="0" y="1" width=".92" height=".92" rx=".15" fill="#ff6b6b"/>
         <rect x="2" y="1" width=".92" height=".92" rx=".15" fill="#4dabf7"/>
         <rect x="1" y="2" width=".92" height=".92" rx=".15" fill="#ffd43b"/>
         <rect x="2" y="2" width=".92" height=".92" rx=".15" fill="#ffd43b"/>
-      </svg>`,
-    },
+      </svg>` },
+    { id: '2048', name: '合合乐', desc: '滑一滑，一样的合在一起', bg: '#e8590c', icon: '🐼' },
+    { id: 'memory', name: '翻翻乐', desc: '翻开两张，找出一样的', bg: '#7048e8', icon: '🃏' },
+    { id: 'slide', name: '数字推推', desc: '把数字按顺序排好', bg: '#1c7ed6', icon: '🔢' },
+    { id: 'pipes', name: '浇花水管', desc: '转动水管，给花浇水', bg: '#2b8a3e', icon: '🌷' },
+    { id: 'sudoku', name: '水果数独', desc: '每行每列都不重复', bg: '#c2255c', icon: '🍓' },
+    { id: 'sokoban', name: '小熊推箱子', desc: '把箱子推到红点上', bg: '#a0522d', icon: '🐻' },
   ];
   const list = document.getElementById('list');
   for (const g of GAMES) {
     const a = document.createElement('a');
     a.className = 'card';
-    a.href = g.url;
-    a.innerHTML = `<div class="icon">${g.icon}</div><div class="name"></div><div class="desc"></div>`;
+    a.href = `games/${g.id}/`;
+    a.innerHTML = `<div class="icon" style="background:${g.bg}">${g.icon}</div>
+      <div class="name"></div><div class="desc"></div><div class="prog"></div>`;
     a.querySelector('.name').textContent = g.name;
     a.querySelector('.desc').textContent = g.desc;
+    let prog = '';
+    try { prog = JSON.parse(localStorage.getItem(`g.${g.id}.summary`) || '""'); } catch (e) {}
+    a.querySelector('.prog').textContent = prog;
     list.appendChild(a);
+  }
+  // Coming back with the back button: refresh progress lines.
+  window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
   }
 </script>
 </body>
