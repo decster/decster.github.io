@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="小游戏">
+<meta name="theme-color" content="#1e2140">
+<title>小游戏</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    background: linear-gradient(160deg, #1e2140, #2d3270);
+    color: #fff;
+    padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
+  }
+  h1 { text-align: center; font-size: 28px; margin: 32px 0 24px; letter-spacing: 2px; }
+  .list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 16px;
+    max-width: 720px;
+    margin: 0 auto;
+  }
+  .card {
+    display: flex; flex-direction: column; align-items: center; gap: 12px;
+    padding: 20px 12px;
+    border-radius: 20px;
+    background: rgba(255,255,255,0.08);
+    color: #fff; text-decoration: none;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.25);
+    transition: transform .1s;
+  }
+  .card:active { transform: scale(0.96); }
+  .icon {
+    width: 84px; height: 84px; border-radius: 20px;
+    display: grid; place-items: center;
+    background: #3b4190;
+  }
+  .name { font-size: 18px; font-weight: 600; }
+  .desc { font-size: 13px; opacity: .7; text-align: center; }
+</style>
+</head>
+<body>
+<h1>🎮 小游戏</h1>
+<div class="list" id="list"></div>
+<script>
+  // 新游戏加在这里即可
+  const GAMES = [
+    {
+      name: '方块拼拼',
+      desc: '把方块放进格子，填满一行或一列就消除',
+      url: 'games/blockpuzzle/',
+      icon: `<svg width="56" height="56" viewBox="0 0 3 3">
+        <rect x="0" y="0" width=".92" height=".92" rx=".15" fill="#ff6b6b"/>
+        <rect x="1" y="0" width=".92" height=".92" rx=".15" fill="#ff6b6b"/>
+        <rect x="0" y="1" width=".92" height=".92" rx=".15" fill="#ff6b6b"/>
+        <rect x="2" y="1" width=".92" height=".92" rx=".15" fill="#4dabf7"/>
+        <rect x="1" y="2" width=".92" height=".92" rx=".15" fill="#ffd43b"/>
+        <rect x="2" y="2" width=".92" height=".92" rx=".15" fill="#ffd43b"/>
+      </svg>`,
+    },
+  ];
+  const list = document.getElementById('list');
+  for (const g of GAMES) {
+    const a = document.createElement('a');
+    a.className = 'card';
+    a.href = g.url;
+    a.innerHTML = `<div class="icon">${g.icon}</div><div class="name"></div><div class="desc"></div>`;
+    a.querySelector('.name').textContent = g.name;
+    a.querySelector('.desc').textContent = g.desc;
+    list.appendChild(a);
+  }
+</script>
+</body>
+</html>
