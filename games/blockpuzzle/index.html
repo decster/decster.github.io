@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="方块拼拼">
+<meta name="theme-color" content="#1e2140">
+<title>方块拼拼</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: linear-gradient(160deg, #1e2140, #2d3270);
+    color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+    -webkit-touch-callout: none; overscroll-behavior: none;
+  }
+  #app {
+    height: 100%;
+    display: flex; flex-direction: column; align-items: center;
+    padding: calc(env(safe-area-inset-top) + 8px) 12px calc(env(safe-area-inset-bottom) + 8px);
+  }
+  .top {
+    width: var(--board); display: flex; align-items: center; justify-content: space-between;
+    height: 64px; flex: none;
+  }
+  .score { text-align: center; }
+  .score .label { font-size: 12px; opacity: .6; letter-spacing: 2px; }
+  .score .value { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .best { font-size: 13px; opacity: .75; text-align: right; min-width: 64px; }
+  .btn {
+    border: none; border-radius: 14px; background: rgba(255,255,255,.12); color: #fff;
+    font-size: 16px; height: 44px; min-width: 44px; padding: 0 14px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer;
+    font-family: inherit;
+  }
+  .btn:active { background: rgba(255,255,255,.25); }
+  .btn:disabled { opacity: .35; }
+  .btn.primary { background: #ff8a3d; font-weight: 600; }
+  .btn svg { width: 22px; height: 22px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+
+  #board {
+    position: relative; flex: none;
+    width: var(--board); height: var(--board);
+    margin-top: 8px;
+    background: rgba(0,0,0,.28); border-radius: 10px; padding: var(--pad);
+    display: grid; grid-template-columns: repeat(var(--n), var(--cell)); grid-auto-rows: var(--cell);
+  }
+  .cell { width: var(--cell); height: var(--cell); }
+  .empty { box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); background: rgba(255,255,255,.04); border-radius: 3px; }
+  .empty.zone { background: rgba(255,255,255,.10); }
+  .blk {
+    background-image: url(blocks.png); background-size: 800% 100%; background-repeat: no-repeat;
+    border-radius: 2px;
+  }
+  .ghost { opacity: .45; }
+  .hint { opacity: .8; }
+
+  #fx { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+  .fxblk {
+    position: absolute; animation: clear .3s ease-in forwards;
+  }
+  @keyframes clear {
+    from { transform: rotate(0) scale(1); opacity: 1; }
+    to   { transform: rotate(90deg) scale(.2); opacity: 0; }
+  }
+  .pop {
+    position: absolute; font-size: 28px; font-weight: 800; color: #fff;
+    text-shadow: 0 2px 8px rgba(0,0,0,.6); transform: translate(-50%, -50%);
+    animation: pop .7s ease-out forwards; white-space: nowrap;
+  }
+  @keyframes pop {
+    0% { transform: translate(-50%,-50%) scale(.6); opacity: 0; }
+    25% { transform: translate(-50%,-50%) scale(1.3); opacity: 1; }
+    70% { transform: translate(-50%,-90%) scale(1.3); opacity: 1; }
+    100% { transform: translate(-50%,-120%) scale(1.5); opacity: 0; }
+  }
+
+  #tray {
+    width: var(--board); flex: 1 1 auto; min-height: var(--tray);
+    display: grid; grid-template-columns: repeat(3, 1fr);
+  }
+  .slot { display: flex; align-items: center; justify-content: center; touch-action: none; }
+  .slot.dead .piece { filter: grayscale(1) brightness(.6); }
+  .piece { display: grid; pointer-events: none; }
+  .piece.hidden { visibility: hidden; }
+  #drag { position: fixed; left: 0; top: 0; display: grid; pointer-events: none; z-index: 10; will-change: transform; }
+
+  .bottom { width: var(--board); display: flex; justify-content: center; gap: 16px; height: 52px; flex: none; align-items: center; }
+  .steps { font-size: 14px; opacity: .6; min-width: 40px; }
+
+  .overlay {
+    position: fixed; inset: 0; background: rgba(10,12,30,.72); z-index: 20;
+    display: none; align-items: center; justify-content: center;
+  }
+  .overlay.show { display: flex; }
+  .dialog {
+    background: #2b2f66; border-radius: 22px; padding: 26px 24px; width: min(320px, 86vw);
+    text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.5);
+    animation: dlg .35s ease-out;
+  }
+  @keyframes dlg { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  .dialog h2 { margin: 0 0 8px; font-size: 24px; }
+  .dialog .big { font-size: 44px; font-weight: 800; margin: 6px 0; }
+  .dialog .sub { opacity: .7; margin-bottom: 18px; }
+  .dialog .row { display: flex; flex-direction: column; gap: 10px; }
+  .dialog .btn { height: 50px; font-size: 18px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top">
+    <a class="btn" id="home" href="../../" aria-label="返回">
+      <svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>
+    </a>
+    <div class="score"><div class="label">得分</div><div class="value" id="score">0</div></div>
+    <div class="best">🏆 <span id="best">0</span><br><span id="mode" style="opacity:.7"></span></div>
+  </div>
+  <div id="board"><div id="fx"></div></div>
+  <div id="tray"></div>
+  <div class="bottom">
+    <button class="btn" id="undo" aria-label="撤销">
+      <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg>撤销
+    </button>
+    <span class="steps" id="steps">0</span>
+    <button class="btn" id="newgame" aria-label="新游戏">
+      <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.3-5.6"/><path d="M20 4v5h-5"/></svg>新游戏
+    </button>
+  </div>
+</div>
+
+<div class="overlay" id="over">
+  <div class="dialog">
+    <h2>放不下啦 😮</h2>
+    <div class="big" id="overScore">0</div>
+    <div class="sub" id="overSub"></div>
+    <div class="row">
+      <button class="btn primary" id="overNew">再玩一次</button>
+      <button class="btn" id="overUndo">撤销一步</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="menu">
+  <div class="dialog">
+    <h2>新游戏</h2>
+    <div class="sub">选择棋盘大小</div>
+    <div class="row">
+      <button class="btn primary" data-size="8">8 × 8 经典</button>
+      <button class="btn primary" data-size="9">9 × 9 数独（九宫格也能消）</button>
+      <button class="btn primary" data-size="10">10 × 10 大棋盘</button>
+      <button class="btn" id="menuCancel">取消</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+// ---------------------------------------------------------------------------
+// Shapes (ported from BlockPuzzleGame.cpp FixedBlocks): proto, color, weight
+// ---------------------------------------------------------------------------
+const SHAPE_DEFS = [
+  ['#',            0, 2],
+  ['##',           1, 3],
+  ['#|#',          1, 3],
+  ['####',         2, 3],
+  ['#|#|#|#',      2, 3],
+  ['#####',        3, 3],
+  [' #|##',        4, 3],
+  ['# |##',        4, 3],
+  ['##|##',        5, 5],
+  ['###| # ',      6, 3],
+  ['###|#  ',      7, 3],
+  ['###|  #',      7, 3],
+  [' ##|## ',      8, 4],
+  ['  #|  #|###',  9, 3],
+  ['###|###|###', 10, 1],
+];
+const NUM_COLORS = 8; // columns in blocks.png
+
+const SHAPES = SHAPE_DEFS.map(([proto, color]) => {
+  const rows = proto.split('|').map(r => [...r].map(c => c === '#' ? 1 : 0));
+  const h = rows.length, w = rows[0].length;
+  const cells = [];
+  rows.forEach((r, y) => r.forEach((v, x) => { if (v) cells.push([x, y]); }));
+  return { w, h, cells, color: color % NUM_COLORS, weight: cells.length };
+});
+const SHAPE_BAG = [];
+SHAPE_DEFS.forEach(([, , pw], i) => { for (let k = 0; k < pw; k++) SHAPE_BAG.push(i); });
+
+// Small deterministic RNG so undo + replay gives the same next pieces.
+function nextRand(seed) {
+  let t = (seed + 0x6D2B79F5) >>> 0;
+  let r = Math.imul(t ^ (t >>> 15), t | 1);
+  r ^= r + Math.imul(r ^ (r >>> 7), r | 61);
+  return [t, ((r ^ (r >>> 14)) >>> 0)];
+}
+
+// ---------------------------------------------------------------------------
+// Game logic
+// ---------------------------------------------------------------------------
+// state: { n, board: number[] (-1 empty, else color), cands: [{s, used}], score, seed }
+function newState(n) {
+  const st = { n, board: new Array(n * n).fill(-1), cands: [], score: 0, seed: (Math.random() * 2 ** 32) >>> 0 };
+  refill(st);
+  return st;
+}
+
+function refill(st) {
+  if (st.cands.length && st.cands.some(c => !c.used)) return false;
+  st.cands = [];
+  for (let i = 0; i < 3; i++) {
+    let r; [st.seed, r] = nextRand(st.seed);
+    st.cands.push({ s: SHAPE_BAG[r % SHAPE_BAG.length], used: false });
+  }
+  return true;
+}
+
+function canPlace(st, shape, x, y) {
+  const n = st.n;
+  if (x < 0 || y < 0 || x + shape.w > n || y + shape.h > n) return false;
+  for (const [dx, dy] of shape.cells) if (st.board[(y + dy) * n + x + dx] >= 0) return false;
+  return true;
+}
+
+function hasPlace(st, shape) {
+  for (let y = 0; y < st.n; y++) for (let x = 0; x < st.n; x++) if (canPlace(st, shape, x, y)) return true;
+  return false;
+}
+
+// Returns { lines, cleared: Set<index> } if shape were put at (x,y).
+function checkCleared(st, shape, x, y) {
+  const n = st.n;
+  const filled = st.board.map(v => v >= 0);
+  for (const [dx, dy] of shape.cells) filled[(y + dy) * n + x + dx] = true;
+  const cleared = new Set();
+  let lines = 0;
+  for (let j = 0; j < n; j++) {
+    let ok = true;
+    for (let i = 0; i < n && ok; i++) ok = filled[j * n + i];
+    if (ok) { lines++; for (let i = 0; i < n; i++) cleared.add(j * n + i); }
+  }
+  for (let i = 0; i < n; i++) {
+    let ok = true;
+    for (let j = 0; j < n && ok; j++) ok = filled[j * n + i];
+    if (ok) { lines++; for (let j = 0; j < n; j++) cleared.add(j * n + i); }
+  }
+  if (n === 9) { // sudoku mode: 3x3 boxes
+    for (let by = 0; by < 9; by += 3) for (let bx = 0; bx < 9; bx += 3) {
+      let ok = true;
+      for (let j = by; j < by + 3 && ok; j++) for (let i = bx; i < bx + 3 && ok; i++) ok = filled[j * n + i];
+      if (ok) { lines++; for (let j = by; j < by + 3; j++) for (let i = bx; i < bx + 3; i++) cleared.add(j * n + i); }
+    }
+  }
+  return { lines, cleared };
+}
+
+function put(st, ci, x, y) {
+  const c = st.cands[ci];
+  const shape = SHAPES[c.s];
+  if (c.used || !canPlace(st, shape, x, y)) return null;
+  const { lines, cleared } = checkCleared(st, shape, x, y);
+  const before = st.board.slice();
+  for (const [dx, dy] of shape.cells) before[(y + dy) * st.n + x + dx] = shape.color;
+  const clearedColors = [...cleared].map(i => [i, before[i]]);
+  st.board = before;
+  for (const i of cleared) st.board[i] = -1;
+  let added = shape.weight;
+  if (lines > 0) added += lines * 100 + lines * lines * 40;
+  st.score += added;
+  c.used = true;
+  const refilled = refill(st);
+  return { lines, added, clearedColors, refilled };
+}
+
+function isGameOver(st) {
+  const left = st.cands.filter(c => !c.used);
+  return left.length > 0 && !left.some(c => hasPlace(st, SHAPES[c.s]));
+}
+
+// ---------------------------------------------------------------------------
+// Persistence: current game with full undo history, plus best score per size
+// ---------------------------------------------------------------------------
+const SAVE_KEY = 'blockpuzzle.save.v1';
+const BEST_KEY = 'blockpuzzle.best.v1';
+const MAX_HISTORY = 300;
+
+let st;          // current state
+let history = []; // previous states (serialized)
+let best = {};
+
+function serialize(s) { return JSON.stringify(s); }
+function save() {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ st, history })); } catch (e) {}
+}
+function load() {
+  try {
+    best = JSON.parse(localStorage.getItem(BEST_KEY) || '{}') || {};
+    const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+    if (d && d.st && Array.isArray(d.st.board) && d.st.board.length === d.st.n * d.st.n) {
+      st = d.st; history = d.history || []; return;
+    }
+  } catch (e) {}
+  st = newState(8); history = [];
+}
+function updateBest() {
+  if (st.score > (best[st.n] || 0)) {
+    best[st.n] = st.score;
+    try { localStorage.setItem(BEST_KEY, JSON.stringify(best)); } catch (e) {}
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------------------
+const $ = id => document.getElementById(id);
+const boardEl = $('board'), fxEl = $('fx'), trayEl = $('tray');
+let cellPx = 40, trayCellPx = 20, boardPad = 6;
+let cellEls = [];
+let slotEls = [];
+let preview = null; // { ci, x, y, cleared:Set }
+
+function blockStyle(el, color) {
+  el.classList.add('blk');
+  el.style.backgroundPosition = (color / (NUM_COLORS - 1) * 100) + '% 0';
+}
+
+function layout() {
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const avail = vh - 64 - 52 - 24 - 8; // top bar, bottom bar, padding, gap
+  let boardSize = Math.min(vw - 24, avail / 1.42, 560);
+  cellPx = Math.floor((boardSize - 12) / st.n);
+  boardPad = 6;
+  boardSize = cellPx * st.n + boardPad * 2;
+  trayCellPx = Math.max(10, Math.floor(Math.min(boardSize / 3 / 5.6, cellPx * 0.62)));
+  const r = document.documentElement.style;
+  r.setProperty('--board', boardSize + 'px');
+  r.setProperty('--cell', cellPx + 'px');
+  r.setProperty('--n', st.n);
+  r.setProperty('--pad', boardPad + 'px');
+  r.setProperty('--tray', (trayCellPx * 5.6) + 'px');
+}
+
+function buildBoard() {
+  [...boardEl.querySelectorAll('.cell')].forEach(e => e.remove());
+  cellEls = [];
+  for (let j = 0; j < st.n; j++) for (let i = 0; i < st.n; i++) {
+    const c = document.createElement('div');
+    c.className = 'cell';
+    boardEl.insertBefore(c, fxEl);
+    cellEls.push(c);
+  }
+}
+
+function inZone(idx) {
+  if (st.n !== 9) return false;
+  const i = idx % 9, j = (idx / 9) | 0;
+  return ((((i / 3) | 0) + ((j / 3) | 0)) % 2) === 0;
+}
+
+function renderBoard() {
+  const shown = st.board.slice();
+  const cls = new Array(shown.length).fill('');
+  if (preview) {
+    const shape = SHAPES[st.cands[preview.ci].s];
+    for (const [dx, dy] of shape.cells) { const k = (preview.y + dy) * st.n + preview.x + dx; shown[k] = shape.color; cls[k] = 'ghost'; }
+    for (const k of preview.cleared) { if (!cls[k]) { shown[k] = shape.color; cls[k] = 'hint'; } }
+  }
+  for (let k = 0; k < shown.length; k++) {
+    const el = cellEls[k];
+    el.className = 'cell';
+    el.style.backgroundPosition = '';
+    if (shown[k] >= 0) {
+      blockStyle(el, shown[k]);
+      if (cls[k]) el.classList.add(cls[k]);
+    } else {
+      el.classList.add('empty');
+      if (inZone(k)) el.classList.add('zone');
+    }
+  }
+}
+
+function makePiece(shape, px) {
+  const p = document.createElement('div');
+  p.className = 'piece';
+  p.style.gridTemplateColumns = `repeat(${shape.w}, ${px}px)`;
+  p.style.gridAutoRows = px + 'px';
+  const grid = new Array(shape.w * shape.h).fill(false);
+  for (const [x, y] of shape.cells) grid[y * shape.w + x] = true;
+  for (const v of grid) {
+    const c = document.createElement('div');
+    if (v) blockStyle(c, shape.color);
+    p.appendChild(c);
+  }
+  return p;
+}
+
+function renderTray() {
+  trayEl.innerHTML = '';
+  slotEls = st.cands.map((c, ci) => {
+    const slot = document.createElement('div');
+    slot.className = 'slot';
+    const piece = makePiece(SHAPES[c.s], trayCellPx);
+    if (c.used) piece.classList.add('hidden');
+    else if (!hasPlace(st, SHAPES[c.s])) slot.classList.add('dead');
+    slot.appendChild(piece);
+    slot.addEventListener('pointerdown', e => startDrag(e, ci));
+    trayEl.appendChild(slot);
+    return slot;
+  });
+}
+
+function renderStatus() {
+  $('score').textContent = st.score;
+  $('best').textContent = Math.max(best[st.n] || 0, st.score);
+  $('mode').textContent = st.n === 9 ? '9×9 数独' : `${st.n}×${st.n}`;
+  $('steps').textContent = history.length;
+  $('undo').disabled = history.length === 0;
+}
+
+function renderAll() {
+  layout();
+  if (cellEls.length !== st.n * st.n) buildBoard();
+  renderBoard();
+  renderTray();
+  renderStatus();
+  if (isGameOver(st)) showGameOver(); else $('over').classList.remove('show');
+}
+
+function showGameOver() {
+  $('overScore').textContent = st.score;
+  const b = best[st.n] || 0;
+  $('overSub').textContent = st.score >= b && st.score > 0 ? '🎉 新纪录！' : `最高分 ${b}`;
+  setTimeout(() => { if (isGameOver(st)) $('over').classList.add('show'); }, 450);
+}
+
+// ---------------------------------------------------------------------------
+// Effects
+// ---------------------------------------------------------------------------
+function clearEffect(clearedColors, ox, oy) {
+  for (const [idx, color] of clearedColors) {
+    const i = idx % st.n, j = (idx / st.n) | 0;
+    const d = document.createElement('div');
+    d.className = 'fxblk';
+    blockStyle(d, color);
+    d.style.left = (boardPad + i * cellPx) + 'px';
+    d.style.top = (boardPad + j * cellPx) + 'px';
+    d.style.width = d.style.height = cellPx + 'px';
+    d.style.animationDelay = ((Math.abs(i - ox) + Math.abs(j - oy)) / 40) + 's';
+    fxEl.appendChild(d);
+    d.addEventListener('animationend', () => d.remove());
+  }
+}
+
+function scorePop(text, x, y) {
+  const p = document.createElement('div');
+  p.className = 'pop';
+  p.textContent = text;
+  p.style.left = x + 'px';
+  p.style.top = y + 'px';
+  fxEl.appendChild(p);
+  p.addEventListener('animationend', () => p.remove());
+}
+
+// ---------------------------------------------------------------------------
+// Drag & drop
+// ---------------------------------------------------------------------------
+let drag = null; // { ci, pointerId, el, w, h, liftY }
+
+function startDrag(e, ci) {
+  if (drag || st.cands[ci].used) return;
+  e.preventDefault();
+  const shape = SHAPES[st.cands[ci].s];
+  const el = makePiece(shape, cellPx);
+  el.id = 'drag';
+  document.body.appendChild(el);
+  slotEls[ci].querySelector('.piece').classList.add('hidden');
+  // Lift the piece above the finger on touch so it is not hidden under it.
+  const liftY = e.pointerType === 'mouse' ? 0 : shape.h * cellPx / 2 + cellPx * 1.3;
+  drag = { ci, pointerId: e.pointerId, el, w: shape.w * cellPx, h: shape.h * cellPx, liftY };
+  moveDrag(e);
+}
+
+function dragTarget(e) {
+  const cx = e.clientX, cy = e.clientY - drag.liftY;
+  const left = cx - drag.w / 2, top = cy - drag.h / 2;
+  const br = boardEl.getBoundingClientRect();
+  const x = Math.round((left - br.left - boardPad) / cellPx);
+  const y = Math.round((top - br.top - boardPad) / cellPx);
+  return { left, top, x, y };
+}
+
+function moveDrag(e) {
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  const t = dragTarget(e);
+  drag.el.style.transform = `translate(${t.left}px, ${t.top}px)`;
+  const shape = SHAPES[st.cands[drag.ci].s];
+  let np = null;
+  if (canPlace(st, shape, t.x, t.y)) np = { ci: drag.ci, x: t.x, y: t.y, cleared: checkCleared(st, shape, t.x, t.y).cleared };
+  if (JSON.stringify(np && [np.x, np.y]) !== JSON.stringify(preview && [preview.x, preview.y])) {
+    preview = np;
+    renderBoard();
+  }
+}
+
+function endDrag(e) {
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  const t = dragTarget(e);
+  const ci = drag.ci;
+  drag.el.remove();
+  drag = null;
+  preview = null;
+  const snapshot = serialize(st);
+  const res = e.type === 'pointerup' ? put(st, ci, t.x, t.y) : null;
+  if (res) {
+    history.push(snapshot);
+    if (history.length > MAX_HISTORY) history.shift();
+    updateBest();
+    save();
+    if (res.lines > 0) {
+      clearEffect(res.clearedColors, t.x, t.y);
+      const px = boardPad + (t.x + 1.5) * cellPx, py = boardPad + (t.y + 0.5) * cellPx;
+      scorePop((res.lines > 1 ? `${res.lines}连消! ` : '') + '+' + res.added, px, py);
+      if (navigator.vibrate) navigator.vibrate(30);
+    }
+  }
+  renderAll();
+}
+
+window.addEventListener('pointermove', moveDrag, { passive: true });
+window.addEventListener('pointerup', endDrag);
+window.addEventListener('pointercancel', endDrag);
+
+// ---------------------------------------------------------------------------
+// Buttons
+// ---------------------------------------------------------------------------
+function undo() {
+  if (!history.length) return;
+  st = JSON.parse(history.pop());
+  save();
+  $('over').classList.remove('show');
+  renderAll();
+}
+function startNew(n) {
+  st = newState(n); history = [];
+  cellEls = [];
+  save();
+  $('menu').classList.remove('show');
+  $('over').classList.remove('show');
+  renderAll();
+}
+
+$('undo').addEventListener('click', undo);
+$('overUndo').addEventListener('click', undo);
+$('newgame').addEventListener('click', () => $('menu').classList.add('show'));
+$('overNew').addEventListener('click', () => startNew(st.n));
+$('menuCancel').addEventListener('click', () => $('menu').classList.remove('show'));
+document.querySelectorAll('[data-size]').forEach(b =>
+  b.addEventListener('click', () => startNew(+b.dataset.size)));
+document.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('resize', () => { cellEls = []; renderAll(); });
+
+// Launched from the home screen: it is its own app, so don't link out of it.
+const isApp = navigator.standalone ||
+  matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+if (isApp) $('home').style.visibility = 'hidden';
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+
+load();
+renderAll();
+</script>
+</body>
+</html>
